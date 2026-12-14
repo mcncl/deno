@@ -35,8 +35,12 @@ if (import.meta.main) {
       "Checkout differs from the pipeline revision. Rebuild the PR.",
     );
   }
-  const [key, flag] = Deno.args;
-  const { scripts } = plan({ full: flag === "--full", bench: true });
+  const [key, ...flags] = Deno.args;
+  const { scripts } = plan({
+    full: flags.includes("--full"),
+    bench: true,
+    linuxImage: flags.includes("--linux-image"),
+  });
   const script = scripts.get(key);
   if (!script) throw new Error(`Unknown step: ${key}`);
   const file = await Deno.makeTempFile();

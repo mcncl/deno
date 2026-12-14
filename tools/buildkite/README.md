@@ -35,3 +35,23 @@ Install cargo-binstall and nightly-2025-11-12 on Linux x86.
 
 Run `deno test -R --config tools/buildkite/deno.json tools/buildkite` to check
 the matrix and packaging split.
+
+## Optional Linux AMD64 build image
+
+Build the image from a trusted checkout outside the PR pipeline. Use the
+repository root as the build context. Publish the versioned tag to the same
+cluster as the hosted Linux AMD64 queues. Use a new tag for each revision.
+
+```sh
+docker buildx build --platform linux/amd64 -f tools/buildkite/Dockerfile \
+  -t "$BUILDKITE_HOSTED_REGISTRY_URL/deno-build:1.95.0-llvm22-v1" --load .
+```
+
+After publication, add `--linux-image` to the upload command. Only Linux AMD64
+build, QuickJS, library check and lint steps select the image. Other steps keep
+their queue defaults. Use `--print` to inspect the pipeline before upload.
+Remove `--linux-image` to return to the standard setup.
+
+The image includes LLVM and the sysroot. Each job still builds the shims from
+the checkout and mounts the sysroot. Compare image pull time and time to the
+first Cargo command before enabling the image permanently.

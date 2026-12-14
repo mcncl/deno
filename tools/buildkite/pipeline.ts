@@ -37,6 +37,27 @@ function command(job: Job<unknown>, name: string): Command {
   return step;
 }
 
+// Keep the checkout-specific shims, mounts and linker flags from ci.ts.
+function useInstalledSysroot(step: Command): Command {
+  const start = step.run.indexOf("clang-22 -c -o /tmp/memfd_create_shim.o");
+  const download = step.run.indexOf('echo "Decompressing sysroot..."');
+  const mounts = step.run.indexOf("sudo mount --rbind /dev /sysroot/dev");
+  if (
+    start < 0 || download <= start || mounts <= download ||
+    !step.run.includes("sysroot-20250207/")
+  ) {
+    throw new Error("Update the Linux build image for the new sysroot setup");
+  }
+  return {
+    ...step,
+    run: step.run.slice(start, download) + `case "$PWD" in
+  /home/*) ;;
+  *) mkdir -p "/sysroot$PWD"; mount --bind "$PWD" "/sysroot$PWD" ;;
+esac
+` + step.run.slice(mounts),
+  };
+}
+
 // A fresh target directory needs neither backups nor restoration of V8 files.
 function splitLinuxPackaging(step: Command) {
   const match = step.run.match(
@@ -53,10 +74,17 @@ function splitLinuxPackaging(step: Command) {
 }
 
 export function plan(
-  { full = false, bench = false, core = true, docs = false } = {},
+  {
+    full = false,
+    bench = false,
+    core = true,
+    docs = false,
+    linuxImage = false,
+  } = {},
 ) {
   const steps: {
     key: string;
+    image?: string;
     depends_on?: string;
     agents: { queue: string };
     command: string;
@@ -80,16 +108,25 @@ export function plan(
     if (platform === "macos-aarch64") {
       script.splice(1, 0, command(job, "Install macOS aarch64 lld"));
     }
+    const image = linuxImage && platform === linux &&
+      /^(build-|quickjs-|lint-)/.test(key);
+    if (image) {
+      const index = script.findIndex((step) => step.name === sysroot);
+      if (index >= 0) script[index] = useInstalledSysroot(script[index]);
+    }
     scripts.set(key, script);
     const heavy = platform === linux &&
       (key.startsWith("build-release-") || key.startsWith("quickjs-release-"));
     steps.push({
       key,
       label: key,
+      image: image
+        ? "${BUILDKITE_HOSTED_REGISTRY_URL?}/deno-build:1.95.0-llvm22-v1"
+        : undefined,
       agents: { queue: heavy ? `${linux}-large` : platform },
       command: `deno run -A tools/buildkite/run.ts ${key}${
         full ? " --full" : ""
-      }`,
+      }${image ? " --linux-image" : ""}`,
       env: job.env,
       depends_on: depends,
       artifact_paths: artifacts,

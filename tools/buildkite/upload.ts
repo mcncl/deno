@@ -54,6 +54,7 @@ async function changes() {
 
 const { steps } = plan({
   ...await changes(),
+  linuxImage: Deno.args.includes("--linux-image"),
   full: labels.includes("ci-full"),
   bench: labels.includes("ci-bench"),
 });

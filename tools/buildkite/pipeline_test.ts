@@ -4,6 +4,49 @@ import assert from "node:assert/strict";
 import { plan } from "./pipeline.ts";
 import { readEnv } from "./run.ts";
 
+Deno.test("the hosted image only replaces Linux AMD64 build setup", () => {
+  const normal = plan({ full: true, bench: true });
+  const hosted = plan({ full: true, bench: true, linuxImage: true });
+  assert.deepEqual(
+    hosted.steps.map((s) => s.key),
+    normal.steps.map((s) => s.key),
+  );
+  assert(normal.steps.every((s) => !s.image));
+  assert.deepEqual(
+    hosted.steps.filter((s) => s.image).map((s) => s.key).sort(),
+    [
+      "build-debug-linux-x86_64",
+      "build-libs-debug-linux-x86_64",
+      "build-release-linux-x86_64",
+      "lint-linux-x86_64",
+      "quickjs-debug-linux-x86_64",
+      "quickjs-release-linux-x86_64",
+    ],
+  );
+  for (const step of hosted.steps) {
+    const original = normal.scripts.get(step.key)!;
+    const commands = hosted.scripts.get(step.key)!;
+    assert.equal(step.command.includes("--linux-image"), Boolean(step.image));
+    for (const [i, cmd] of commands.entries()) {
+      if (
+        step.image && cmd.name === "Set up incremental LTO and sysroot build"
+      ) {
+        assert(!cmd.run.includes("apt-get"));
+        assert(!cmd.run.includes("wget"));
+        assert(cmd.run.includes("tools/memfd_create_shim.c"));
+        assert(cmd.run.includes("tools/glibc_math_shim.c"));
+        assert(
+          cmd.run.endsWith(
+            original[i].run.slice(
+              original[i].run.indexOf("sudo mount --rbind /dev"),
+            ),
+          ),
+        );
+      } else assert.deepEqual(cmd, original[i]);
+    }
+  }
+});
+
 Deno.test("PR shards use binaries from the matching build", () => {
   for (const full of [false, true]) {
     const { scripts, steps } = plan({ full });
